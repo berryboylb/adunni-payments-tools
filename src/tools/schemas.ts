@@ -107,6 +107,20 @@ export const ListInvoicesOutput = toolResponse({
   summary: z.string().describe("Short plain-English summary to relay to Adunni, including anything that needs her attention."),
 });
 
+// ---- draft_reminder ----
+
+export const DraftReminderInput = z.object({ invoice_id: InvoiceId });
+
+export const DraftReminderOutput = toolResponse({
+  invoice_id: z.string(),
+  customer_name: z.string(),
+  ...moneyFields,
+  due_date: z.string().describe("YYYY-MM-DD."),
+  status: z.string().describe("open or overdue, as just confirmed with Paystack."),
+  message_to_forward: z.string().describe("Reminder text for Adunni to copy and send to the customer herself. We never send it."),
+  reminders_drafted_before: z.number().describe("How many reminders were drafted for this invoice before this one."),
+});
+
 // ---- refund_duplicate ----
 
 export const RefundDuplicateInput = z.object({

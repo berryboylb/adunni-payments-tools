@@ -122,6 +122,15 @@ export async function listSuccessfulPayments(db: D1Database, invoiceId: string):
   return results;
 }
 
+export async function countReminders(db: D1Database, invoiceId: string): Promise<number> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM reminders WHERE invoice_id = ?").bind(invoiceId).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+export async function insertReminder(db: D1Database, invoiceId: string, createdAt: string): Promise<void> {
+  await db.prepare("INSERT INTO reminders (invoice_id, created_at) VALUES (?, ?)").bind(invoiceId, createdAt).run();
+}
+
 export type RefundRow = {
   id: number;
   invoice_id: string;

@@ -5,6 +5,7 @@ import { ConfigError, loadConfig, type AppEnv } from "./config";
 import { ToolError, toolErrorBody } from "./errors";
 import { registerCheckPayment } from "./tools/checkPayment";
 import { registerCreateInvoice } from "./tools/createInvoice";
+import { registerDraftReminder } from "./tools/draftReminder";
 import { registerListInvoices } from "./tools/listInvoices";
 import { registerRefundDuplicate } from "./tools/refundDuplicate";
 import { validationHook } from "./tools/runTool";
@@ -42,6 +43,7 @@ registerCreateInvoice(app);
 registerCheckPayment(app);
 registerRefundDuplicate(app);
 registerListInvoices(app);
+registerDraftReminder(app);
 
 app.notFound((c) => c.json({ ok: false, error: { code: "NOT_FOUND", message: "No such route." } }, 404));
 
