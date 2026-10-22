@@ -107,7 +107,7 @@ export function metadataInvoiceId(metadata: unknown): string | null {
   return null;
 }
 
-function toPayment(invoiceId: string, tx: TransactionData): PaymentRow {
+export function toPayment(invoiceId: string, tx: TransactionData): PaymentRow {
   return {
     paystack_reference: tx.reference,
     invoice_id: invoiceId,

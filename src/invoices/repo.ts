@@ -66,6 +66,10 @@ export async function getInvoice(db: D1Database, id: string): Promise<InvoiceRow
   return db.prepare("SELECT * FROM invoices WHERE id = ?").bind(id).first<InvoiceRow>();
 }
 
+export async function getInvoiceByReference(db: D1Database, paystackReference: string): Promise<InvoiceRow | null> {
+  return db.prepare("SELECT * FROM invoices WHERE paystack_reference = ?").bind(paystackReference).first<InvoiceRow>();
+}
+
 /** Case-insensitive substring match on customer name, newest first. */
 export async function findInvoicesByCustomerName(db: D1Database, name: string): Promise<InvoiceRow[]> {
   const pattern = `%${name.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
@@ -188,6 +192,28 @@ export async function markRefundUnconfirmed(db: D1Database, transactionReference
     .prepare("UPDATE refunds SET status = 'unconfirmed' WHERE transaction_reference = ? AND paystack_refund_id IS NULL")
     .bind(transactionReference)
     .run();
+}
+
+/**
+ * Applies a refund status from Paystack (webhook). Fills in the refund id if we never heard it
+ * (an "unconfirmed" row). A late non-final event never overwrites processed or failed.
+ * Returns false if we have no refund for that transaction.
+ */
+export async function applyRefundStatus(
+  db: D1Database,
+  transactionReference: string,
+  status: string,
+  paystackRefundId: string | null,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE refunds SET status = ?, paystack_refund_id = COALESCE(paystack_refund_id, ?)
+       WHERE transaction_reference = ? AND (? IN ('processed', 'failed') OR status NOT IN ('processed', 'failed'))`,
+    )
+    .bind(status, paystackRefundId, transactionReference, status)
+    .run();
+  if (res.meta.changes === 1) return true;
+  return (await getRefund(db, transactionReference)) !== null;
 }
 
 /** Drops a reservation Paystack definitely rejected (4xx), so the refund can be asked for again. */

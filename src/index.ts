@@ -11,6 +11,7 @@ import { registerDraftReminder } from "./tools/draftReminder";
 import { registerListInvoices } from "./tools/listInvoices";
 import { registerRefundDuplicate } from "./tools/refundDuplicate";
 import { validationHook } from "./tools/runTool";
+import { registerPaystackWebhook } from "./webhooks/paystack";
 
 const app = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
 
@@ -48,6 +49,7 @@ registerListInvoices(app);
 registerDraftReminder(app);
 registerCancelInvoice(app);
 registerOpenApi(app);
+registerPaystackWebhook(app);
 
 app.notFound((c) => c.json({ ok: false, error: { code: "NOT_FOUND", message: "No such route." } }, 404));
 
