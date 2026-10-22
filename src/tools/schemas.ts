@@ -35,7 +35,7 @@ export const moneyFields = {
 export const CreateInvoiceInput = z.object({
   customer_name: z.string().trim().min(2).max(100).describe("Customer's full name as Adunni gives it."),
   customer_email: z.email().max(200).describe("Customer's email; Paystack needs it for the payment page."),
-  amount_naira: z.number().int().positive().max(100_000_000).describe("Whole naira, no kobo, no commas. ₦85,000 -> 85000."),
+  amount_naira: z.number().int().min(1).max(100_000_000).describe("Whole naira, no kobo, no commas. ₦85,000 -> 85000."),
   description: z.string().trim().min(2).max(200).describe('What the invoice is for, e.g. "Chairs and canopy for 24 Oct wedding".'),
   due_date: z.string().describe("Date payment is due, YYYY-MM-DD, today or later (Lagos time)."),
 });

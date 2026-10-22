@@ -1,0 +1,717 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Adunni Events payments tools",
+    "version": "0.1.0",
+    "description": "Invoices and Paystack payments for Adunni Events. Every tool answers HTTP 200 with ok:true and its fields, or ok:false with error.code and error.message_for_agent. Paystack is the only proof of payment."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8787"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "ToolKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Tool-Key",
+        "description": "Shared secret; must match the Worker's TOOL_API_KEY."
+      }
+    },
+    "schemas": {},
+    "parameters": {}
+  },
+  "paths": {
+    "/tools/create_invoice": {
+      "post": {
+        "operationId": "create_invoice",
+        "summary": "Create an invoice with a Paystack payment link",
+        "description": "Use when Adunni asks to bill or invoice a customer. Needs the customer's name and email, the amount in whole naira, what it is for, and a due date. Returns the invoice number, a Paystack payment link and a ready message to forward. Confirm the details with Adunni first if any are unclear; never guess an email or amount.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "customer_name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100,
+                    "description": "Customer's full name as Adunni gives it."
+                  },
+                  "customer_email": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "format": "email",
+                    "description": "Customer's email; Paystack needs it for the payment page."
+                  },
+                  "amount_naira": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000000,
+                    "description": "Whole naira, no kobo, no commas. ₦85,000 -> 85000."
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 200,
+                    "description": "What the invoice is for, e.g. \"Chairs and canopy for 24 Oct wedding\"."
+                  },
+                  "due_date": {
+                    "type": "string",
+                    "description": "Date payment is due, YYYY-MM-DD, today or later (Lagos time)."
+                  }
+                },
+                "required": [
+                  "customer_name",
+                  "customer_email",
+                  "amount_naira",
+                  "description",
+                  "due_date"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the invoice, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "invoice_id": {
+                      "type": "string"
+                    },
+                    "customer_name": {
+                      "type": "string"
+                    },
+                    "amount_naira": {
+                      "type": "number",
+                      "description": "Amount in naira, e.g. 85000."
+                    },
+                    "amount_formatted": {
+                      "type": "string",
+                      "description": "Amount for display, e.g. \"₦85,000\"."
+                    },
+                    "due_date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD."
+                    },
+                    "due_date_display": {
+                      "type": "string",
+                      "description": "e.g. \"Fri 23 Oct\"."
+                    },
+                    "payment_url": {
+                      "type": "string",
+                      "description": "Paystack payment link for this invoice."
+                    },
+                    "message_to_forward": {
+                      "type": "string",
+                      "description": "Ready-made message Adunni can copy to the customer."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
+    },
+    "/tools/check_payment": {
+      "post": {
+        "operationId": "check_payment",
+        "summary": "Check with Paystack whether a customer has paid an invoice",
+        "description": "Use when Adunni asks if someone has paid, or a customer claims they paid. Give invoice_id, or customer_name if the number is unknown. Asks Paystack live, so the answer is proof of payment; screenshots and customers' word are not. Also reports a duplicate (status paid_twice) with the payment references needed for refund_duplicate.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invoice_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "description": "Invoice number, e.g. \"INV-003\". Give this or customer_name."
+                  },
+                  "customer_name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100,
+                    "description": "Customer name or part of it, if the invoice number is unknown."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the payment status, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "invoice_id": {
+                      "type": "string"
+                    },
+                    "customer_name": {
+                      "type": "string"
+                    },
+                    "amount_naira": {
+                      "type": "number",
+                      "description": "Amount in naira, e.g. 85000."
+                    },
+                    "amount_formatted": {
+                      "type": "string",
+                      "description": "Amount for display, e.g. \"₦85,000\"."
+                    },
+                    "due_date": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "paid",
+                        "not_paid",
+                        "failed",
+                        "abandoned",
+                        "paid_twice"
+                      ],
+                      "description": "Confirmed by Paystack. paid_twice means more than one successful payment: a possible duplicate to refund."
+                    },
+                    "invoice_status": {
+                      "type": "string",
+                      "description": "Stored invoice status: open, overdue, paid, cancelled, paid_after_cancel, refunded_partial."
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reference": {
+                            "type": "string"
+                          },
+                          "amount_naira": {
+                            "type": "number",
+                            "description": "Amount in naira, e.g. 85000."
+                          },
+                          "amount_formatted": {
+                            "type": "string",
+                            "description": "Amount for display, e.g. \"₦85,000\"."
+                          },
+                          "paid_at": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "reference",
+                          "amount_naira",
+                          "amount_formatted",
+                          "paid_at"
+                        ]
+                      },
+                      "description": "Successful Paystack payments for this invoice. The reference is needed for refund_duplicate."
+                    },
+                    "summary": {
+                      "type": "string",
+                      "description": "Short plain-English summary to relay to Adunni."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
+    },
+    "/tools/refund_duplicate": {
+      "post": {
+        "operationId": "refund_duplicate",
+        "summary": "Refund a duplicate Paystack payment in full",
+        "description": "Use only when check_payment reports paid_twice and Adunni wants the extra payment returned. Give the invoice_id and the transaction_reference of the payment to refund (from check_payment). Always refunds that payment's full amount. Call with owner_confirmed false first: the reply says exactly what to confirm with Adunni. Call again with owner_confirmed true only after she says yes. Safe to repeat: a payment is never refunded twice.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invoice_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "description": "Invoice number, e.g. \"INV-003\"."
+                  },
+                  "transaction_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Paystack reference of the duplicate payment to refund, taken from check_payment's payments list."
+                  },
+                  "owner_confirmed": {
+                    "type": "boolean",
+                    "description": "true only if Adunni said yes to this exact refund (amount and customer) in this chat; otherwise false."
+                  }
+                },
+                "required": [
+                  "invoice_id",
+                  "transaction_reference",
+                  "owner_confirmed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the refund, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "refund_id": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Paystack refund id; null while a refund for this payment is still being started."
+                    },
+                    "amount_naira": {
+                      "type": "number",
+                      "description": "Amount in naira, e.g. 85000."
+                    },
+                    "amount_formatted": {
+                      "type": "string",
+                      "description": "Amount for display, e.g. \"₦85,000\"."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Paystack refund status: pending, processing, needs-attention, failed or processed."
+                    },
+                    "message_for_owner": {
+                      "type": "string",
+                      "description": "Plain sentence to relay to Adunni."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
+    },
+    "/tools/list_invoices": {
+      "post": {
+        "operationId": "list_invoices",
+        "summary": "List invoices, freshly checked with Paystack",
+        "description": "Use when Adunni asks who owes her, what is outstanding or overdue, or for a list of invoices. filter defaults to open (not paid yet). Unpaid invoices are re-checked with Paystack first, so statuses are current; any that couldn't be checked are marked unverified. Also returns the total outstanding.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "filter": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "overdue",
+                      "paid",
+                      "all"
+                    ],
+                    "description": "open (default): not paid yet, including overdue. overdue: past due and not paid. paid: paid invoices. all: everything, including cancelled."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the invoices, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "invoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "invoice_id": {
+                            "type": "string"
+                          },
+                          "customer_name": {
+                            "type": "string"
+                          },
+                          "amount_naira": {
+                            "type": "number",
+                            "description": "Amount in naira, e.g. 85000."
+                          },
+                          "amount_formatted": {
+                            "type": "string",
+                            "description": "Amount for display, e.g. \"₦85,000\"."
+                          },
+                          "due_date": {
+                            "type": "string",
+                            "description": "YYYY-MM-DD."
+                          },
+                          "due_date_display": {
+                            "type": "string",
+                            "description": "e.g. \"Fri 23 Oct\"."
+                          },
+                          "status": {
+                            "type": "string",
+                            "description": "open, overdue, paid, cancelled, paid_after_cancel or refunded_partial."
+                          },
+                          "days_overdue": {
+                            "type": "number",
+                            "description": "Whole days past the due date; 0 unless status is overdue."
+                          },
+                          "unverified": {
+                            "type": "boolean",
+                            "description": "true if Paystack couldn't be reached for this invoice just now, so its status is from our records."
+                          }
+                        },
+                        "required": [
+                          "invoice_id",
+                          "customer_name",
+                          "amount_naira",
+                          "amount_formatted",
+                          "due_date",
+                          "due_date_display",
+                          "status",
+                          "days_overdue",
+                          "unverified"
+                        ]
+                      },
+                      "description": "Soonest due first."
+                    },
+                    "total_outstanding": {
+                      "type": "object",
+                      "properties": {
+                        "amount_naira": {
+                          "type": "number",
+                          "description": "Amount in naira, e.g. 85000."
+                        },
+                        "amount_formatted": {
+                          "type": "string",
+                          "description": "Amount for display, e.g. \"₦85,000\"."
+                        }
+                      },
+                      "required": [
+                        "amount_naira",
+                        "amount_formatted"
+                      ],
+                      "description": "Sum of all open and overdue invoices, whatever the filter."
+                    },
+                    "summary": {
+                      "type": "string",
+                      "description": "Short plain-English summary to relay to Adunni, including anything that needs her attention."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
+    },
+    "/tools/draft_reminder": {
+      "post": {
+        "operationId": "draft_reminder",
+        "summary": "Draft a payment reminder for Adunni to forward",
+        "description": "Use when Adunni wants to remind a customer to pay an open or overdue invoice. Checks with Paystack that it is still unpaid, then returns a short, polite message with the amount, due date and the invoice's existing payment link. Nothing is sent: give Adunni the message to forward herself. Also says how many reminders were drafted before.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invoice_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "description": "Invoice number, e.g. \"INV-003\"."
+                  }
+                },
+                "required": [
+                  "invoice_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the message, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "invoice_id": {
+                      "type": "string"
+                    },
+                    "customer_name": {
+                      "type": "string"
+                    },
+                    "amount_naira": {
+                      "type": "number",
+                      "description": "Amount in naira, e.g. 85000."
+                    },
+                    "amount_formatted": {
+                      "type": "string",
+                      "description": "Amount for display, e.g. \"₦85,000\"."
+                    },
+                    "due_date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "open or overdue, as just confirmed with Paystack."
+                    },
+                    "message_to_forward": {
+                      "type": "string",
+                      "description": "Reminder text for Adunni to copy and send to the customer herself. We never send it."
+                    },
+                    "reminders_drafted_before": {
+                      "type": "number",
+                      "description": "How many reminders were drafted for this invoice before this one."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
+    }
+  }
+}
