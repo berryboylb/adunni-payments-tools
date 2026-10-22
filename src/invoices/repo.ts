@@ -94,6 +94,18 @@ export async function updateInvoiceStatus(db: D1Database, id: string, status: In
     .run();
 }
 
+/**
+ * Marks an unpaid invoice cancelled; the row is kept. Returns false if it was no longer open/overdue
+ * (e.g. a payment was recorded meanwhile), so a paid status is never overwritten.
+ */
+export async function cancelInvoice(db: D1Database, id: string, reason: string, cancelledAt: string): Promise<boolean> {
+  const res = await db
+    .prepare("UPDATE invoices SET status = 'cancelled', cancelled_at = ?, cancel_reason = ? WHERE id = ? AND status IN ('open', 'overdue')")
+    .bind(cancelledAt, reason, id)
+    .run();
+  return res.meta.changes === 1;
+}
+
 /** Insert or refresh one Paystack transaction for an invoice. */
 export async function recordPayment(db: D1Database, p: PaymentRow): Promise<void> {
   await db

@@ -4,6 +4,7 @@ import { requireToolKey } from "./auth";
 import { ConfigError, loadConfig, type AppEnv } from "./config";
 import { ToolError, toolErrorBody } from "./errors";
 import { registerOpenApi } from "./openapi";
+import { registerCancelInvoice } from "./tools/cancelInvoice";
 import { registerCheckPayment } from "./tools/checkPayment";
 import { registerCreateInvoice } from "./tools/createInvoice";
 import { registerDraftReminder } from "./tools/draftReminder";
@@ -45,6 +46,7 @@ registerCheckPayment(app);
 registerRefundDuplicate(app);
 registerListInvoices(app);
 registerDraftReminder(app);
+registerCancelInvoice(app);
 registerOpenApi(app);
 
 app.notFound((c) => c.json({ ok: false, error: { code: "NOT_FOUND", message: "No such route." } }, 404));

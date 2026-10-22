@@ -712,6 +712,129 @@
           }
         }
       }
+    },
+    "/tools/cancel_invoice": {
+      "post": {
+        "operationId": "cancel_invoice",
+        "summary": "Cancel an unpaid invoice",
+        "description": "Use when Adunni wants to call off an invoice that hasn't been paid (job cancelled, wrong details, re-issuing). Checks with Paystack first; a paid invoice can't be cancelled. Call with owner_confirmed false first: the reply says exactly what to confirm with Adunni. Call again with owner_confirmed true only after she says yes. The invoice is kept on record as cancelled, never deleted.",
+        "security": [
+          {
+            "ToolKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invoice_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "description": "Invoice number, e.g. \"INV-003\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 200,
+                    "description": "Why Adunni is cancelling, in her words, e.g. \"Event postponed\"."
+                  },
+                  "owner_confirmed": {
+                    "type": "boolean",
+                    "description": "true only if Adunni said yes to cancelling this exact invoice in this chat; otherwise false."
+                  }
+                },
+                "required": [
+                  "invoice_id",
+                  "reason",
+                  "owner_confirmed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok:true with the cancelled invoice, or ok:false with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "true if the tool succeeded; false means read `error`."
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION",
+                            "NOT_FOUND",
+                            "PAYSTACK_UNAVAILABLE",
+                            "PAYSTACK_REJECTED",
+                            "NOT_A_DUPLICATE",
+                            "NEEDS_APPROVAL",
+                            "OVER_REFUND_LIMIT",
+                            "ALREADY_PAID",
+                            "ALREADY_CANCELLED"
+                          ]
+                        },
+                        "message_for_agent": {
+                          "type": "string",
+                          "description": "One plain sentence to relay to the owner or act on."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message_for_agent"
+                      ],
+                      "description": "Present only when ok is false."
+                    },
+                    "invoice_id": {
+                      "type": "string"
+                    },
+                    "customer_name": {
+                      "type": "string"
+                    },
+                    "amount_naira": {
+                      "type": "number",
+                      "description": "Amount in naira, e.g. 85000."
+                    },
+                    "amount_formatted": {
+                      "type": "string",
+                      "description": "Amount for display, e.g. \"₦85,000\"."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "cancelled."
+                    },
+                    "cancelled_at": {
+                      "type": "string",
+                      "description": "ISO timestamp."
+                    },
+                    "message_for_owner": {
+                      "type": "string",
+                      "description": "Plain sentences to relay to Adunni, including that the old link still works."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-Tool-Key."
+          }
+        }
+      }
     }
   }
 }

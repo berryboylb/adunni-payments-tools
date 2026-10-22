@@ -121,6 +121,25 @@ export const DraftReminderOutput = toolResponse({
   reminders_drafted_before: z.number().describe("How many reminders were drafted for this invoice before this one."),
 });
 
+// ---- cancel_invoice ----
+
+export const CancelInvoiceInput = z.object({
+  invoice_id: InvoiceId,
+  reason: z.string().trim().min(2).max(200).describe('Why Adunni is cancelling, in her words, e.g. "Event postponed".'),
+  owner_confirmed: z
+    .boolean()
+    .describe("true only if Adunni said yes to cancelling this exact invoice in this chat; otherwise false."),
+});
+
+export const CancelInvoiceOutput = toolResponse({
+  invoice_id: z.string(),
+  customer_name: z.string(),
+  ...moneyFields,
+  status: z.string().describe("cancelled."),
+  cancelled_at: z.string().describe("ISO timestamp."),
+  message_for_owner: z.string().describe("Plain sentences to relay to Adunni, including that the old link still works."),
+});
+
 // ---- refund_duplicate ----
 
 export const RefundDuplicateInput = z.object({

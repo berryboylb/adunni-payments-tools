@@ -4,7 +4,7 @@ import app from "../src/index";
 import { openApiDocument } from "../src/openapi";
 import { testEnv } from "./helpers";
 
-const TOOLS = ["create_invoice", "check_payment", "list_invoices", "draft_reminder", "refund_duplicate"];
+const TOOLS = ["create_invoice", "check_payment", "list_invoices", "draft_reminder", "refund_duplicate", "cancel_invoice"];
 
 async function fetchDoc() {
   const res = await app.request("https://tools.example.workers.dev/openapi.json", {}, testEnv());
