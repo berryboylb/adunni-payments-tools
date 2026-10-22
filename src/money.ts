@@ -24,8 +24,9 @@ export function koboToNaira(kobo: number): number {
 /** Kobo -> "₦85,000" (or "₦85,000.50" when there are kobo). */
 export function formatNaira(kobo: number): string {
   assertKobo(kobo);
-  const whole = Math.floor(kobo / KOBO_PER_NAIRA);
+  // Exact integer split; no floating-point division.
   const rest = kobo % KOBO_PER_NAIRA;
+  const whole = (kobo - rest) / KOBO_PER_NAIRA;
   const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return rest === 0 ? `₦${grouped}` : `₦${grouped}.${String(rest).padStart(2, "0")}`;
 }
