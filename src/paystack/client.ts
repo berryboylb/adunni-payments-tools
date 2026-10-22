@@ -2,7 +2,7 @@
 // and 5xx, never on 4xx. A per-request deadline keeps a whole tool call inside its time budget.
 import { ToolError } from "../errors";
 import { log } from "../log";
-import type { InitializeData, PaystackEnvelope, RefundData, TransactionData } from "./types";
+import type { InitializeData, PaystackEnvelope, RefundData, RefundListItem, TransactionData } from "./types";
 
 export type PaystackClientOptions = {
   secretKey: string;
@@ -57,6 +57,15 @@ export class PaystackClient {
   /** Full refund of one transaction (no amount sent). Never retried: a timed-out attempt may still have gone through. */
   refund(transactionReference: string): Promise<RefundData> {
     return this.request("POST", "/refund", { transaction: transactionReference }, { retry: false });
+  }
+
+  /**
+   * One page of refunds created since `fromIso`. Paystack's List Refunds has no documented
+   * transaction filter, so callers match on transaction_reference themselves.
+   */
+  listRefunds(fromIso: string, page: number, perPage: number): Promise<RefundListItem[]> {
+    const q = new URLSearchParams({ from: fromIso, perPage: String(perPage), page: String(page) });
+    return this.request("GET", `/refund?${q}`);
   }
 
   private async request<T>(method: string, path: string, body?: unknown, opts: { retry?: boolean } = {}): Promise<T> {

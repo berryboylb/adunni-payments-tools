@@ -175,22 +175,88 @@ describe("refund_duplicate", () => {
   });
 
   describe("Paystack failures", () => {
-    it("PAYSTACK_UNAVAILABLE on a 5xx, with no automatic retry and no record kept", async () => {
-      const { id, extra } = await paidTwice();
-      paystack.injectRefund.push(500);
-      const { body } = await refund(id, extra);
-      expect(body).toMatchObject({ ok: false, error: { code: "PAYSTACK_UNAVAILABLE" } });
-      expect(body.error!.message_for_agent).toContain("check the Paystack dashboard");
-      expect(refundCalls()).toHaveLength(1);
-      expect(refundRows()).toHaveLength(0);
-      expect((await refund(id, extra)).body).toMatchObject({ ok: true }); // a later try works
-    });
-
-    it("PAYSTACK_REJECTED when Paystack refuses, with no record kept", async () => {
+    it("4xx is a definite no: the reservation is deleted and the error returned", async () => {
       const { id, extra } = await paidTwice();
       paystack.injectRefund.push(400);
       expect((await refund(id, extra)).body).toMatchObject({ ok: false, error: { code: "PAYSTACK_REJECTED" } });
       expect(refundRows()).toHaveLength(0);
+      expect((await refund(id, extra)).body).toMatchObject({ ok: true }); // can be asked for again
+    });
+
+    // A timeout takes the same path as "network" (the client tests cover timeouts themselves).
+    it.each([[500], ["network" as const]])(
+      "no answer (%s) keeps an unconfirmed row, with no automatic retry",
+      async (failure) => {
+        const { id, extra } = await paidTwice();
+        paystack.injectRefund.push(failure);
+        const { body } = await refund(id, extra);
+        expect(body).toMatchObject({ ok: false, error: { code: "PAYSTACK_UNAVAILABLE" } });
+        expect(body.error!.message_for_agent).toBe("I couldn't confirm the refund went through. I'll check before trying again.");
+        expect(refundCalls()).toHaveLength(1);
+        expect(refundRows()).toMatchObject([{ transaction_reference: extra, status: "unconfirmed", paystack_refund_id: null }]);
+      },
+    );
+
+    it("no answer, then the refund exists at Paystack: stores it without a second POST", async () => {
+      const { id, extra } = await paidTwice();
+      paystack.injectRefund.push("lost"); // Paystack creates the refund, the reply is lost
+      await refund(id, extra);
+      const { body } = await refund(id, extra, false);
+      expect(body).toMatchObject({ ok: true, refund_id: "9001", status: "pending" });
+      expect(refundCalls().filter((c) => c.method === "POST")).toHaveLength(1);
+      expect(refundRows()).toMatchObject([{ paystack_refund_id: "9001", status: "pending" }]);
+    });
+
+    it("no answer, then no refund at Paystack: retries the POST once", async () => {
+      const { id, extra } = await paidTwice();
+      paystack.injectRefund.push(500);
+      await refund(id, extra);
+      const { body } = await refund(id, extra, false);
+      expect(body).toMatchObject({ ok: true, refund_id: "9001" });
+      expect(refundCalls().filter((c) => c.method === "POST")).toHaveLength(2);
+    });
+
+    it("finds the lost refund on a later page of List Refunds", async () => {
+      const { id, extra } = await paidTwice();
+      paystack.injectRefund.push("lost");
+      await refund(id, extra);
+      paystack.addOtherRefunds(150); // newer refunds push ours onto page 2
+      expect((await refund(id, extra)).body).toMatchObject({ ok: true, refund_id: "9001" });
+      expect(refundCalls().filter((c) => c.method === "POST")).toHaveLength(1);
+    });
+
+    it("stays unconfirmed, without a POST, when Paystack can't be asked", async () => {
+      const { id, extra } = await paidTwice();
+      paystack.injectRefund.push(500);
+      await refund(id, extra);
+      paystack.inject.push(500, 500); // List Refunds fails twice
+      const { body } = await refund(id, extra);
+      expect(body.error!.message_for_agent).toBe("I couldn't confirm the refund went through. I'll check before trying again.");
+      expect(refundCalls().filter((c) => c.method === "POST")).toHaveLength(1);
+      expect(refundRows()).toMatchObject([{ status: "unconfirmed" }]);
+    });
+
+    it("stays unconfirmed when the match could be beyond the pages it reads", async () => {
+      const { id, extra } = await paidTwice();
+      paystack.injectRefund.push(500);
+      await refund(id, extra);
+      paystack.addOtherRefunds(500); // five full pages, none of them ours
+      expect((await refund(id, extra)).body).toMatchObject({ ok: false, error: { code: "PAYSTACK_UNAVAILABLE" } });
+      expect(refundCalls().filter((c) => c.method === "POST")).toHaveLength(1);
+    });
+
+    it("the payment being refunded no longer counts, so the other can't be refunded meanwhile", async () => {
+      const { id, ref, extra } = await paidTwice();
+      paystack.injectRefund.push(500);
+      await refund(id, extra);
+      expect((await refund(id, ref)).body).toMatchObject({ ok: false, error: { code: "NOT_A_DUPLICATE" } });
+    });
+
+    it("treats a reservation left behind by a crashed call as unconfirmed", async () => {
+      const { id, extra } = await paidTwice();
+      db.raw.prepare("INSERT INTO refunds (invoice_id, transaction_reference, amount_kobo, status, created_at) VALUES (?, ?, 8500000, 'pending', ?)")
+        .run(id, extra, "2026-10-22T08:50:00.000Z"); // 10 minutes ago, never answered
+      expect((await refund(id, extra)).body).toMatchObject({ ok: true, refund_id: "9001" });
     });
 
     it("PAYSTACK_UNAVAILABLE when verify fails, before anything is refunded", async () => {

@@ -1,8 +1,9 @@
 // In-memory Paystack used as the global fetch in tests. No real network.
-// Supports initialize, verify, list and refund, plus injected failures (5xx, network error, hang).
+// Supports initialize, verify, list, refund and list refunds, plus injected failures
+// (5xx, network error, hang, and "lost": Paystack acts on the request but the reply never arrives).
 import type { TransactionData } from "../src/paystack/types";
 
-type Injected = number | "network" | "hang";
+type Injected = number | "network" | "hang" | "lost";
 export type Call = { method: string; path: string; body: Record<string, unknown> | null; auth: string | null };
 
 const CUSTOMER_ID = 4242;
@@ -14,7 +15,7 @@ export class FakePaystack {
   readonly inject: Injected[] = [];
   /** Same, but only for POST /refund (other calls are unaffected). */
   readonly injectRefund: Injected[] = [];
-  readonly refunds: { id: number; transaction: string; status: string; amount: number }[] = [];
+  readonly refunds: { id: number; transaction_reference: string; status: string; amount: number; createdAt: string }[] = [];
   /** Status Paystack gives a new refund. */
   refundStatus = "pending";
   private seq = 1;
@@ -30,10 +31,15 @@ export class FakePaystack {
     const failure = (isRefund ? this.injectRefund : this.inject).shift();
     if (failure === "network") throw new TypeError("fetch failed");
     if (failure === "hang") return hang(init?.signal);
+    if (failure === "lost") {
+      if (isRefund) this.refund(body!);
+      throw new TypeError("fetch failed");
+    }
     if (typeof failure === "number") return json(failure, { status: false, message: "Server error" });
 
     if (method === "POST" && url.pathname === "/transaction/initialize") return this.initialize(body!);
     if (isRefund) return this.refund(body!);
+    if (method === "GET" && url.pathname === "/refund") return this.listRefunds(url.searchParams);
     const verify = /^\/transaction\/verify\/(.+)$/.exec(url.pathname);
     if (method === "GET" && verify) return this.verify(decodeURIComponent(verify[1]!));
     if (method === "GET" && url.pathname === "/transaction") return this.list(url.searchParams);
@@ -84,13 +90,37 @@ export class FakePaystack {
     const reference = String(body.transaction);
     const tx = this.txs.get(reference);
     if (!tx) return json(404, { status: false, message: "Transaction not found" });
-    if (tx.status === "reversed" || this.refunds.some((r) => r.transaction === reference)) {
+    if (tx.status === "reversed" || this.refunds.some((r) => r.transaction_reference === reference)) {
       return json(400, { status: false, message: "Transaction has been fully reversed" });
     }
     if (tx.status !== "success") return json(400, { status: false, message: "Cannot refund an unsuccessful transaction" });
-    const refund = { id: 9000 + this.refunds.length + 1, transaction: reference, status: this.refundStatus, amount: Number(body.amount ?? tx.amount) };
+    const refund = {
+      id: 9000 + this.refunds.length + 1,
+      transaction_reference: reference,
+      status: this.refundStatus,
+      amount: Number(body.amount ?? tx.amount),
+      createdAt: new Date().toISOString(),
+    };
     this.refunds.push(refund);
-    return json(200, { status: true, message: "Refund has been queued for processing", data: refund });
+    const { id, status, amount } = refund;
+    // Create Refund nests the transaction as an object; List Refunds gives transaction_reference.
+    return json(200, { status: true, message: "Refund has been queued for processing", data: { id, status, amount, transaction: { id: tx.id, reference } } });
+  }
+
+  /** Unrelated refunds from other customers, to fill up List Refunds pages. */
+  addOtherRefunds(n: number): void {
+    for (let i = 0; i < n; i++) {
+      this.refunds.push({ id: 5000 + i, transaction_reference: `other-${i}`, status: "processed", amount: 100, createdAt: new Date().toISOString() });
+    }
+  }
+
+  private listRefunds(q: URLSearchParams): Response {
+    const from = q.get("from") ?? "";
+    const perPage = Number(q.get("perPage") ?? 50);
+    const page = Number(q.get("page") ?? 1);
+    const matching = this.refunds.filter((r) => r.createdAt >= from).reverse(); // newest first
+    const data = matching.slice((page - 1) * perPage, page * perPage).map((r) => ({ ...r, transaction: 1 }));
+    return json(200, { status: true, message: "Refunds retrieved", data });
   }
 
   private verify(reference: string): Response {

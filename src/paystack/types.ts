@@ -36,3 +36,6 @@ export type RefundData = {
   status: RefundStatus;
   amount: number; // kobo
 };
+
+/** A refund as List Refunds returns it (Create Refund nests the transaction as an object instead). */
+export type RefundListItem = RefundData & { transaction_reference: string };

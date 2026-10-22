@@ -40,7 +40,7 @@ CREATE TABLE refunds (
   transaction_reference TEXT NOT NULL UNIQUE,         -- idempotency: one refund per transaction
   amount_kobo           INTEGER NOT NULL CHECK (amount_kobo > 0),
   paystack_refund_id    TEXT,
-  status                TEXT NOT NULL,                -- pending | processing | needs-attention | failed | processed
+  status                TEXT NOT NULL,                -- Paystack: pending | processing | needs-attention | failed | processed; ours: unconfirmed
   created_at            TEXT NOT NULL
 );
 

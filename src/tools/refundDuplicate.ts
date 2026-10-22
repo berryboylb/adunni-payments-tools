@@ -5,9 +5,17 @@ import * as repo from "../invoices/repo";
 import { checkInvoice, metadataInvoiceId, requireInvoice, type CheckResult, type Deps } from "../invoices/service";
 import { log } from "../log";
 import { formatNaira, moneyView, nairaToKobo } from "../money";
-import type { TransactionData } from "../paystack/types";
+import type { PaystackClient } from "../paystack/client";
+import type { RefundData, TransactionData } from "../paystack/types";
 import { runTool } from "./runTool";
 import { RefundDuplicateInput, RefundDuplicateOutput } from "./schemas";
+
+const UNCONFIRMED = "unconfirmed";
+const UNCONFIRMED_MESSAGE = "I couldn't confirm the refund went through. I'll check before trying again.";
+/** A reservation with no Paystack answer this old belongs to a call that died mid-way; treat it as unconfirmed. */
+const STALE_RESERVATION_MS = 2 * 60 * 1000;
+const REFUND_PAGE_SIZE = 100;
+const MAX_REFUND_PAGES = 5;
 
 const route = createRoute({
   method: "post",
@@ -41,6 +49,8 @@ export async function refundDuplicate(deps: Deps, input: z.infer<typeof RefundDu
   const existing = await repo.getRefund(deps.db, ref);
   if (existing) {
     if (existing.invoice_id !== invoice.id) throw notThisInvoice(ref, invoice.id);
+    // Adunni already approved this refund; we only need to find out whether it happened.
+    if (isUnconfirmed(existing)) return resolveUnconfirmed(deps, existing, who);
     return alreadyRefunded(existing, who);
   }
 
@@ -82,28 +92,76 @@ export async function refundDuplicate(deps: Deps, input: z.infer<typeof RefundDu
     throw notADuplicate(check, ref);
   }
 
-  let refund;
+  return submitRefund(deps, { invoiceId: invoice.id, ref, amountKobo, who });
+}
+
+type RefundJob = { invoiceId: string; ref: string; amountKobo: number; who: string };
+
+/** POST /refund once. A 4xx means "no refund": release the row. No answer means "maybe": keep it as unconfirmed. */
+async function submitRefund(deps: Deps, job: RefundJob) {
+  let refund: RefundData;
   try {
-    refund = await deps.paystack.refund(ref);
+    refund = await deps.paystack.refund(job.ref);
   } catch (err) {
-    // Paystack refuses to refund more than a transaction's amount, so a later retry can't pay out twice.
-    await repo.releaseRefund(deps.db, ref);
-    if (err instanceof ToolError && err.code === "PAYSTACK_UNAVAILABLE") {
-      throw new ToolError("PAYSTACK_UNAVAILABLE",
-        "I couldn't get an answer from Paystack, so I don't know if the refund started; check the Paystack dashboard before trying again.");
+    if (err instanceof ToolError && err.code === "PAYSTACK_REJECTED") {
+      await repo.releaseRefund(deps.db, job.ref);
+      throw err;
     }
+    await repo.markRefundUnconfirmed(deps.db, job.ref);
+    log("refund_unconfirmed", { invoice_id: job.invoiceId, reference: job.ref });
+    if (err instanceof ToolError) throw new ToolError("PAYSTACK_UNAVAILABLE", UNCONFIRMED_MESSAGE);
     throw err;
   }
-  const refundId = String(refund.id);
-  await repo.completeRefund(deps.db, ref, refundId, refund.status);
-  log("refund_created", { invoice_id: invoice.id, reference: ref, refund_id: refundId, status: refund.status });
+  return saveRefund(deps, job, refund);
+}
 
+/** A refund whose outcome we never heard: ask Paystack whether it exists before sending it again. */
+async function resolveUnconfirmed(deps: Deps, row: repo.RefundRow, who: string) {
+  const job = { invoiceId: row.invoice_id, ref: row.transaction_reference, amountKobo: row.amount_kobo, who };
+  let found: RefundData | null | "unknown";
+  try {
+    found = await findPaystackRefund(deps.paystack, row.transaction_reference, row.created_at);
+  } catch (err) {
+    if (err instanceof ToolError) throw new ToolError("PAYSTACK_UNAVAILABLE", UNCONFIRMED_MESSAGE);
+    throw err;
+  }
+  if (found === "unknown") throw new ToolError("PAYSTACK_UNAVAILABLE", UNCONFIRMED_MESSAGE);
+  if (found) return saveRefund(deps, job, found);
+  log("refund_retry", { invoice_id: row.invoice_id, reference: row.transaction_reference });
+  return submitRefund(deps, job);
+}
+
+/**
+ * Finds Paystack's refund of `ref`, if any. Returns "unknown" if it might be on a page we didn't read,
+ * so a missing match never leads to a second refund by mistake.
+ */
+async function findPaystackRefund(paystack: PaystackClient, ref: string, reservedAt: string): Promise<RefundData | null | "unknown"> {
+  // Start an hour before our reservation, in case our clock and Paystack's disagree.
+  const from = new Date(Date.parse(reservedAt) - 60 * 60 * 1000).toISOString();
+  for (let page = 1; page <= MAX_REFUND_PAGES; page++) {
+    const items = await paystack.listRefunds(from, page, REFUND_PAGE_SIZE);
+    const match = items.find((r) => r.transaction_reference === ref);
+    if (match) return match;
+    if (items.length < REFUND_PAGE_SIZE) return null;
+  }
+  return "unknown";
+}
+
+async function saveRefund(deps: Deps, job: RefundJob, refund: RefundData) {
+  const refundId = String(refund.id);
+  await repo.completeRefund(deps.db, job.ref, refundId, refund.status);
+  log("refund_created", { invoice_id: job.invoiceId, reference: job.ref, refund_id: refundId, status: refund.status });
   return {
     refund_id: refundId,
-    ...moneyView(amountKobo),
+    ...moneyView(job.amountKobo),
     status: refund.status,
-    message_for_owner: statusMessage(refund.status, amount, who, invoice.id),
+    message_for_owner: statusMessage(refund.status, formatNaira(job.amountKobo), job.who, job.invoiceId),
   };
+}
+
+function isUnconfirmed(row: repo.RefundRow): boolean {
+  if (row.status === UNCONFIRMED) return true;
+  return row.paystack_refund_id === null && Date.now() - Date.parse(row.created_at) > STALE_RESERVATION_MS;
 }
 
 function belongsTo(tx: TransactionData, invoice: repo.InvoiceRow): boolean {

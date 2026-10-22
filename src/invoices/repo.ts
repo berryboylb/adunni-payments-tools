@@ -151,7 +151,15 @@ export async function completeRefund(db: D1Database, transactionReference: strin
     .run();
 }
 
-/** Drops a reservation Paystack never accepted, so the refund can be asked for again. */
+/** Marks a refund whose POST got no answer (timeout, network error, 5xx): it may or may not exist at Paystack. */
+export async function markRefundUnconfirmed(db: D1Database, transactionReference: string): Promise<void> {
+  await db
+    .prepare("UPDATE refunds SET status = 'unconfirmed' WHERE transaction_reference = ? AND paystack_refund_id IS NULL")
+    .bind(transactionReference)
+    .run();
+}
+
+/** Drops a reservation Paystack definitely rejected (4xx), so the refund can be asked for again. */
 export async function releaseRefund(db: D1Database, transactionReference: string): Promise<void> {
   await db.prepare("DELETE FROM refunds WHERE transaction_reference = ? AND paystack_refund_id IS NULL").bind(transactionReference).run();
 }
