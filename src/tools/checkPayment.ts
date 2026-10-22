@@ -16,6 +16,7 @@ const route = createRoute({
   operationId: "check_payment",
   summary: "Check with Paystack whether a customer has paid an invoice",
   description:
+    "Always call this before saying anything about payment status; results go stale within minutes. " +
     "Use when Adunni asks if someone has paid, or a customer claims they paid. Give invoice_id, or customer_name if the " +
     "number is unknown. Asks Paystack live, so the answer is proof of payment; screenshots and customers' word are not. " +
     "Also reports a duplicate (status paid_twice) with the payment references needed for refund_duplicate.",
