@@ -69,8 +69,17 @@ export async function draftReminder(deps: Deps, input: z.infer<typeof DraftRemin
   };
 }
 
+const TITLES = /^(mr|mrs|ms|miss|dr|chief|alhaji|alhaja|pastor|engr|prof)\.?$/i;
+
+/** "Tunde Bakare" -> "Tunde"; "Mrs Folake Adeyemi" -> "Mrs Adeyemi" (a title means keep it formal). */
+export function greetingName(fullName: string): string {
+  const words = fullName.trim().split(/\s+/);
+  const first = words[0] ?? fullName;
+  return TITLES.test(first) && words.length > 1 ? `${first} ${words[words.length - 1]}` : first;
+}
+
 function reminderText(invoice: repo.InvoiceRow, paymentUrl: string, businessName: string): string {
-  const firstName = invoice.customer_name.split(/\s+/)[0];
+  const firstName = greetingName(invoice.customer_name);
   const amount = formatNaira(invoice.amount_kobo);
   const today = lagosDate();
   const what = `invoice ${invoice.id} from ${businessName} for ${invoice.description} (${amount})`;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sqliteD1 } from "./d1";
 import { FakePaystack } from "./fakePaystack";
+import { greetingName } from "../src/tools/draftReminder";
 import { callTool, testEnv } from "./helpers";
 
 let paystack: FakePaystack;
@@ -100,6 +101,15 @@ describe("draft_reminder", () => {
     expect(body).toMatchObject({ ok: false, error: { code: "PAYSTACK_UNAVAILABLE" } });
     expect(body.error!.message_for_agent).toContain("I haven't drafted a reminder");
     expect(reminderCount()).toBe(0);
+  });
+
+  it.each([
+    ["Tunde Bakare", "Tunde"],
+    ["Mrs Folake Adeyemi", "Mrs Adeyemi"],
+    ["Dr. Ngozi Okonjo", "Dr. Okonjo"],
+    ["Chief", "Chief"],
+  ])("greets %s as %s", (name, expected) => {
+    expect(greetingName(name)).toBe(expected);
   });
 
   it("NOT_FOUND for an unknown invoice", async () => {
