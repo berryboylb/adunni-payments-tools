@@ -4,7 +4,27 @@ Problems hit while building and testing on Chord, best first. One section per is
 
 ---
 
-## 1. Route tester ran every matching tool live, including write tools
+## 1. The agent answered a payment question without calling the tool
+
+**What happened** (including the exact error): Asked "Has X paid?", Femi answered straight away, with no
+`check_payment` call under "How I did this". It guessed from earlier messages in the chat, then corrected itself on
+the next turn. Payment status changes minute to minute, so an answer from memory can tell Adunni a customer paid
+when Paystack says otherwise, or the reverse.
+
+**How I found the cause:** Femi's own self-correction on the next turn, confirmed with "Why this reply", which
+showed no tool call behind the first answer.
+
+**Fix / workaround:** A mandatory-tool rule at the top of SKILL.md ("Every question about whether someone has paid,
+what is owed, or a refund MUST call check_payment or list_invoices first, every time, even if you checked a minute
+ago"), and `check_payment`'s OpenAPI description now starts "Always call this before saying anything about payment
+status; results go stale within minutes."
+
+**What Chord could change:** A way to mark a tool as required for certain kinds of question, or to flag replies
+about money that used no tool call.
+
+---
+
+## 2. Route tester ran every matching tool live, including write tools
 
 **What happened** (including the exact error): Admin → Channels & Tools → Developer → Route tester, request
 "Who still owes me?", with "Execute the match (live call)" ticked. The dry run ranked `list_invoices` at 95% and the
@@ -25,7 +45,7 @@ write (POST) operations from a test without a confirmation, and label which tool
 
 ---
 
-## 2. Simulator blocked until "Allow Approved Apps" was turned on
+## 3. Simulator blocked until "Allow Approved Apps" was turned on
 
 **What happened** (including the exact error): [fill in: where you were, what you clicked, the exact message]
 
@@ -37,7 +57,7 @@ write (POST) operations from a test without a confirmation, and label which tool
 
 ---
 
-## 3. The API credential defaults to "Authorization: Bearer", although the OpenAPI file declares an X-Tool-Key header
+## 4. The API credential defaults to "Authorization: Bearer", although the OpenAPI file declares an X-Tool-Key header
 
 **What happened** (including the exact error): After importing `openapi.json` (which declares an `apiKey`
 security scheme in the `X-Tool-Key` header), Developer → API credentials → Add token defaulted to type Bearer,
@@ -56,7 +76,7 @@ connection would receive this key too; per-connection credentials would be safer
 
 ---
 
-## 4. Skill reference file paths are flat, and the model skips reference files
+## 5. Skill reference file paths are flat, and the model skips reference files
 
 **What happened** (including the exact error): SKILL.md pointed to `skill/references/business.md`. Asked "What do
 we charge for a Chiavari chair?", Femi called `cognition__skill_read_file` twice and got "Error: NOT_FOUND. The skill
@@ -77,7 +97,7 @@ reply makes claims about a file that wasn't read.
 
 ---
 
-## 5. Skill name not taken from the SKILL.md frontmatter
+## 6. Skill name not taken from the SKILL.md frontmatter
 
 **What happened** (including the exact error): SKILL.md starts with `name: adunni-payments`, and the editor's own
 hint says a portable SKILL.md uses YAML frontmatter with name and description. The review page and the skill list
@@ -92,7 +112,7 @@ draft simply said "Untitled skill".
 
 ---
 
-## 6. Memory carries over between conversations
+## 7. Memory carries over between conversations
 
 **What happened** (including the exact error): In brand-new conversations, Femi kept apologising for a refund
 approved in an earlier chat, and once said "I suggested this address once before and then asked for it as if I had
@@ -108,7 +128,7 @@ conversation.
 
 ---
 
-## 7. Smaller UI points
+## 8. Smaller UI points
 
 - **Role field:** the 80-character limit only shows after "Create teammate", as "role_name exceeds max length of 80"
   (internal field name, no counter).
