@@ -1,0 +1,107 @@
+// All D1 SQL lives here. Plain statements, no ORM. Money columns are kobo.
+
+export type InvoiceStatus = "open" | "paid" | "overdue" | "refunded_partial" | "cancelled" | "paid_after_cancel";
+
+export type InvoiceRow = {
+  id: string;
+  customer_name: string;
+  customer_email: string;
+  amount_kobo: number;
+  description: string;
+  due_date: string;
+  status: InvoiceStatus;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  paystack_reference: string;
+  payment_url: string | null;
+  created_at: string;
+  paid_at: string | null;
+};
+
+export type NewInvoice = Pick<
+  InvoiceRow,
+  "id" | "customer_name" | "customer_email" | "amount_kobo" | "description" | "due_date" | "paystack_reference" | "created_at"
+>;
+
+export type PaymentRow = {
+  paystack_reference: string;
+  invoice_id: string;
+  amount_kobo: number;
+  status: string;
+  paid_at: string | null;
+  channel: string | null;
+};
+
+export function formatInvoiceId(n: number): string {
+  return `INV-${String(n).padStart(3, "0")}`;
+}
+
+export async function nextInvoiceId(db: D1Database): Promise<string> {
+  const row = await db.prepare("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) AS n FROM invoices").first<{ n: number | null }>();
+  return formatInvoiceId((row?.n ?? 0) + 1);
+}
+
+/** Returns false if the id (or reference) is already taken. */
+export async function insertInvoice(db: D1Database, inv: NewInvoice): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `INSERT INTO invoices (id, customer_name, customer_email, amount_kobo, description, due_date, paystack_reference, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    )
+    .bind(inv.id, inv.customer_name, inv.customer_email, inv.amount_kobo, inv.description, inv.due_date, inv.paystack_reference, inv.created_at)
+    .run();
+  return res.meta.changes === 1;
+}
+
+export async function setPaymentUrl(db: D1Database, id: string, url: string): Promise<void> {
+  await db.prepare("UPDATE invoices SET payment_url = ? WHERE id = ?").bind(url, id).run();
+}
+
+/** Removes a reserved invoice whose payment link was never created, so it was never shared. */
+export async function deleteUnsentInvoice(db: D1Database, id: string): Promise<void> {
+  await db.prepare("DELETE FROM invoices WHERE id = ? AND payment_url IS NULL").bind(id).run();
+}
+
+export async function getInvoice(db: D1Database, id: string): Promise<InvoiceRow | null> {
+  return db.prepare("SELECT * FROM invoices WHERE id = ?").bind(id).first<InvoiceRow>();
+}
+
+/** Case-insensitive substring match on customer name, newest first. */
+export async function findInvoicesByCustomerName(db: D1Database, name: string): Promise<InvoiceRow[]> {
+  const pattern = `%${name.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const { results } = await db
+    .prepare("SELECT * FROM invoices WHERE customer_name LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 10")
+    .bind(pattern)
+    .all<InvoiceRow>();
+  return results;
+}
+
+/** Sets status; paid_at is only filled the first time it is known. */
+export async function updateInvoiceStatus(db: D1Database, id: string, status: InvoiceStatus, paidAt: string | null): Promise<void> {
+  await db
+    .prepare("UPDATE invoices SET status = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?")
+    .bind(status, paidAt, id)
+    .run();
+}
+
+/** Insert or refresh one Paystack transaction for an invoice. */
+export async function recordPayment(db: D1Database, p: PaymentRow): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO payments (paystack_reference, invoice_id, amount_kobo, status, paid_at, channel)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (paystack_reference) DO UPDATE SET
+         amount_kobo = excluded.amount_kobo, status = excluded.status,
+         paid_at = excluded.paid_at, channel = excluded.channel`,
+    )
+    .bind(p.paystack_reference, p.invoice_id, p.amount_kobo, p.status, p.paid_at, p.channel)
+    .run();
+}
+
+export async function listSuccessfulPayments(db: D1Database, invoiceId: string): Promise<PaymentRow[]> {
+  const { results } = await db
+    .prepare("SELECT * FROM payments WHERE invoice_id = ? AND status = 'success' ORDER BY paid_at")
+    .bind(invoiceId)
+    .all<PaymentRow>();
+  return results;
+}

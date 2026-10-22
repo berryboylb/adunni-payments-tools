@@ -1,0 +1,23 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "adunni-payments-tools",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-10-01",
+	"observability": {
+		"enabled": true
+	},
+	// Plain config. Secrets (PAYSTACK_SECRET_KEY, TOOL_API_KEY) are NOT here:
+	// set them with `wrangler secret put`, or in .dev.vars for local dev.
+	"vars": {
+		"REFUND_LIMIT_NAIRA": "100000",
+		"BUSINESS_NAME": "Adunni Events"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "adunni-payments",
+			"database_id": "c56c1226-e108-4dfc-9f3c-c07d37ae9c0e",
+			"migrations_dir": "migrations"
+		}
+	]
+}

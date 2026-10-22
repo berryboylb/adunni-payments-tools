@@ -1,0 +1,75 @@
+// Zod schemas for tool requests and responses. The descriptions here end up in openapi.json,
+// which is what Chord's AI reads to decide what to send, so they are written for the model.
+import { z } from "@hono/zod-openapi";
+import { TOOL_ERROR_CODES } from "../errors";
+
+const ErrorSchema = z
+  .object({
+    code: z.enum(TOOL_ERROR_CODES),
+    message_for_agent: z.string().describe("One plain sentence to relay to the owner or act on."),
+  })
+  .describe("Present only when ok is false.");
+
+/**
+ * Every tool answers HTTP 200 with ok:true plus the fields below, or ok:false plus `error`.
+ * Plain OpenAPI 3.0 (no oneOf), so success fields are marked optional in the document.
+ */
+export function toolResponse<T extends z.ZodRawShape>(shape: T) {
+  return z
+    .object({
+      ok: z.boolean().describe("true if the tool succeeded; false means read `error`."),
+      error: ErrorSchema.optional(),
+    })
+    .extend(z.object(shape).partial().shape);
+}
+
+const InvoiceId = z.string().min(1).max(20).describe('Invoice number, e.g. "INV-003".');
+
+export const moneyFields = {
+  amount_naira: z.number().describe("Amount in naira, e.g. 85000."),
+  amount_formatted: z.string().describe('Amount for display, e.g. "₦85,000".'),
+};
+
+// ---- create_invoice ----
+
+export const CreateInvoiceInput = z.object({
+  customer_name: z.string().trim().min(2).max(100).describe("Customer's full name as Adunni gives it."),
+  customer_email: z.email().max(200).describe("Customer's email; Paystack needs it for the payment page."),
+  amount_naira: z.number().int().positive().max(100_000_000).describe("Whole naira, no kobo, no commas. ₦85,000 -> 85000."),
+  description: z.string().trim().min(2).max(200).describe('What the invoice is for, e.g. "Chairs and canopy for 24 Oct wedding".'),
+  due_date: z.string().describe("Date payment is due, YYYY-MM-DD, today or later (Lagos time)."),
+});
+
+export const CreateInvoiceOutput = toolResponse({
+  invoice_id: z.string(),
+  customer_name: z.string(),
+  ...moneyFields,
+  due_date: z.string().describe("YYYY-MM-DD."),
+  due_date_display: z.string().describe('e.g. "Fri 23 Oct".'),
+  payment_url: z.string().describe("Paystack payment link for this invoice."),
+  message_to_forward: z.string().describe("Ready-made message Adunni can copy to the customer."),
+});
+
+// ---- check_payment ----
+
+export const CheckPaymentInput = z.object({
+  invoice_id: InvoiceId.optional().describe('Invoice number, e.g. "INV-003". Give this or customer_name.'),
+  customer_name: z.string().trim().min(2).max(100).optional().describe("Customer name or part of it, if the invoice number is unknown."),
+});
+
+export const PAYMENT_STATUSES = ["paid", "not_paid", "failed", "abandoned", "paid_twice"] as const;
+
+export const CheckPaymentOutput = toolResponse({
+  invoice_id: z.string(),
+  customer_name: z.string(),
+  ...moneyFields,
+  due_date: z.string(),
+  status: z
+    .enum(PAYMENT_STATUSES)
+    .describe("Confirmed by Paystack. paid_twice means more than one successful payment: a possible duplicate to refund."),
+  invoice_status: z.string().describe("Stored invoice status: open, overdue, paid, cancelled, paid_after_cancel, refunded_partial."),
+  payments: z
+    .array(z.object({ reference: z.string(), ...moneyFields, paid_at: z.string().nullable() }))
+    .describe("Successful Paystack payments for this invoice. The reference is needed for refund_duplicate."),
+  summary: z.string().describe("Short plain-English summary to relay to Adunni."),
+});
