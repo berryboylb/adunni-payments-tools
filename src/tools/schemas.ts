@@ -73,3 +73,25 @@ export const CheckPaymentOutput = toolResponse({
     .describe("Successful Paystack payments for this invoice. The reference is needed for refund_duplicate."),
   summary: z.string().describe("Short plain-English summary to relay to Adunni."),
 });
+
+// ---- refund_duplicate ----
+
+export const RefundDuplicateInput = z.object({
+  invoice_id: InvoiceId,
+  transaction_reference: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .describe("Paystack reference of the duplicate payment to refund, taken from check_payment's payments list."),
+  owner_confirmed: z
+    .boolean()
+    .describe("true only if Adunni said yes to this exact refund (amount and customer) in this chat; otherwise false."),
+});
+
+export const RefundDuplicateOutput = toolResponse({
+  refund_id: z.string().nullable().describe("Paystack refund id; null while a refund for this payment is still being started."),
+  ...moneyFields,
+  status: z.string().describe("Paystack refund status: pending, processing, needs-attention, failed or processed."),
+  message_for_owner: z.string().describe("Plain sentence to relay to Adunni."),
+});

@@ -1,5 +1,5 @@
 // In-memory Paystack used as the global fetch in tests. No real network.
-// Supports initialize, verify and list, plus injected failures (5xx, network error, hang).
+// Supports initialize, verify, list and refund, plus injected failures (5xx, network error, hang).
 import type { TransactionData } from "../src/paystack/types";
 
 type Injected = number | "network" | "hang";
@@ -12,6 +12,11 @@ export class FakePaystack {
   readonly calls: Call[] = [];
   /** Failures served, in order, before normal handling resumes. */
   readonly inject: Injected[] = [];
+  /** Same, but only for POST /refund (other calls are unaffected). */
+  readonly injectRefund: Injected[] = [];
+  readonly refunds: { id: number; transaction: string; status: string; amount: number }[] = [];
+  /** Status Paystack gives a new refund. */
+  refundStatus = "pending";
   private seq = 1;
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -21,12 +26,14 @@ export class FakePaystack {
     const auth = new Headers(init?.headers).get("Authorization");
     this.calls.push({ method, path: url.pathname, body, auth });
 
-    const failure = this.inject.shift();
+    const isRefund = method === "POST" && url.pathname === "/refund";
+    const failure = (isRefund ? this.injectRefund : this.inject).shift();
     if (failure === "network") throw new TypeError("fetch failed");
     if (failure === "hang") return hang(init?.signal);
     if (typeof failure === "number") return json(failure, { status: false, message: "Server error" });
 
     if (method === "POST" && url.pathname === "/transaction/initialize") return this.initialize(body!);
+    if (isRefund) return this.refund(body!);
     const verify = /^\/transaction\/verify\/(.+)$/.exec(url.pathname);
     if (method === "GET" && verify) return this.verify(decodeURIComponent(verify[1]!));
     if (method === "GET" && url.pathname === "/transaction") return this.list(url.searchParams);
@@ -40,6 +47,11 @@ export class FakePaystack {
 
   setStatus(reference: string, status: string): void {
     this.tx(reference).status = status;
+  }
+
+  /** What Paystack shows once a refund has been processed. */
+  reverse(reference: string): void {
+    this.tx(reference).status = "reversed";
   }
 
   /** A second successful charge for the same invoice, under a different reference. */
@@ -66,6 +78,19 @@ export class FakePaystack {
       message: "Authorization URL created",
       data: { authorization_url: `https://checkout.paystack.com/${reference}`, access_code: reference, reference },
     });
+  }
+
+  private refund(body: Record<string, unknown>): Response {
+    const reference = String(body.transaction);
+    const tx = this.txs.get(reference);
+    if (!tx) return json(404, { status: false, message: "Transaction not found" });
+    if (tx.status === "reversed" || this.refunds.some((r) => r.transaction === reference)) {
+      return json(400, { status: false, message: "Transaction has been fully reversed" });
+    }
+    if (tx.status !== "success") return json(400, { status: false, message: "Cannot refund an unsuccessful transaction" });
+    const refund = { id: 9000 + this.refunds.length + 1, transaction: reference, status: this.refundStatus, amount: Number(body.amount ?? tx.amount) };
+    this.refunds.push(refund);
+    return json(200, { status: true, message: "Refund has been queued for processing", data: refund });
   }
 
   private verify(reference: string): Response {

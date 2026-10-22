@@ -42,6 +42,8 @@ export type CheckResult = {
   payments: PaymentRow[];
   /** False if the search for extra payments could not run; the verify result still stands. */
   duplicateCheckComplete: boolean;
+  /** References Paystack reported as successful during this call, as opposed to only remembered in D1. */
+  confirmedReferences: Set<string>;
 };
 
 /**
@@ -49,11 +51,15 @@ export type CheckResult = {
  * With findExtras, also looks for other successful payments tagged with this invoice id.
  */
 export async function checkInvoice(deps: Deps, inv: InvoiceRow, opts: { findExtras: boolean }): Promise<CheckResult> {
+  const confirmedReferences = new Set<string>();
   const tx = await deps.paystack.verify(inv.paystack_reference);
-  if (tx.status === "success") await repo.recordPayment(deps.db, toPayment(inv.id, tx));
+  if (tx.status === "success") {
+    await repo.recordPayment(deps.db, toPayment(inv.id, tx));
+    confirmedReferences.add(tx.reference);
+  }
 
   let duplicateCheckComplete = !opts.findExtras;
-  if (opts.findExtras) duplicateCheckComplete = await recordExtraPayments(deps, inv, tx.customer.id);
+  if (opts.findExtras) duplicateCheckComplete = await recordExtraPayments(deps, inv, tx.customer.id, confirmedReferences);
 
   const payments = await repo.listSuccessfulPayments(deps.db, inv.id);
   const status = nextStatus(inv, payments.length > 0, lagosDate());
@@ -64,15 +70,16 @@ export async function checkInvoice(deps: Deps, inv: InvoiceRow, opts: { findExtr
     invoice = { ...inv, status, paid_at: inv.paid_at ?? paidAt };
     log("invoice_status", { invoice_id: inv.id, from: inv.status, to: status });
   }
-  return { invoice, transaction: tx, payments, duplicateCheckComplete };
+  return { invoice, transaction: tx, payments, duplicateCheckComplete, confirmedReferences };
 }
 
-async function recordExtraPayments(deps: Deps, inv: InvoiceRow, customerId: number): Promise<boolean> {
+async function recordExtraPayments(deps: Deps, inv: InvoiceRow, customerId: number, confirmed: Set<string>): Promise<boolean> {
   try {
     const txs = await deps.paystack.listSuccessful(customerId, inv.created_at);
     for (const tx of txs) {
       if (tx.status === "success" && metadataInvoiceId(tx.metadata) === inv.id) {
         await repo.recordPayment(deps.db, toPayment(inv.id, tx));
+        confirmed.add(tx.reference);
       }
     }
     return true;

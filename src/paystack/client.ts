@@ -2,7 +2,7 @@
 // and 5xx, never on 4xx. A per-request deadline keeps a whole tool call inside its time budget.
 import { ToolError } from "../errors";
 import { log } from "../log";
-import type { InitializeData, PaystackEnvelope, TransactionData } from "./types";
+import type { InitializeData, PaystackEnvelope, RefundData, TransactionData } from "./types";
 
 export type PaystackClientOptions = {
   secretKey: string;
@@ -54,7 +54,12 @@ export class PaystackClient {
     return this.request("GET", `/transaction?${q}`);
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** Full refund of one transaction (no amount sent). Never retried: a timed-out attempt may still have gone through. */
+  refund(transactionReference: string): Promise<RefundData> {
+    return this.request("POST", "/refund", { transaction: transactionReference }, { retry: false });
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown, opts: { retry?: boolean } = {}): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       const result = await this.attempt(method, path, body, attempt);
       if (result.kind === "ok") return result.data as T;
@@ -63,7 +68,7 @@ export class PaystackClient {
         if (result.status === 429) throw new ToolError("PAYSTACK_UNAVAILABLE", UNAVAILABLE);
         throw new ToolError("PAYSTACK_REJECTED", `Paystack refused the request: ${result.message}`);
       }
-      if (attempt >= MAX_ATTEMPTS || this.remainingMs() < this.retryDelayMs + MIN_ATTEMPT_MS) {
+      if (opts.retry === false || attempt >= MAX_ATTEMPTS || this.remainingMs() < this.retryDelayMs + MIN_ATTEMPT_MS) {
         throw new ToolError("PAYSTACK_UNAVAILABLE", UNAVAILABLE);
       }
       await new Promise((r) => setTimeout(r, this.retryDelayMs));

@@ -81,6 +81,13 @@ describe("PaystackClient", () => {
     expect(await codeOf(client.verify("x"))).toBe("PAYSTACK_REJECTED");
   });
 
+  it("refund sends only the transaction (full refund) and is never retried", async () => {
+    const { fake, client } = setup();
+    fake.injectRefund.push(502);
+    expect(await codeOf(client.refund("INV-001-ab"))).toBe("PAYSTACK_UNAVAILABLE");
+    expect(fake.calls).toMatchObject([{ method: "POST", path: "/refund", body: { transaction: "INV-001-ab" } }]);
+  });
+
   it("does not start a call once the deadline has passed", async () => {
     const { fake, client } = setup({ deadline: Date.now() - 1 });
     expect(await codeOf(client.verify("x"))).toBe("PAYSTACK_UNAVAILABLE");

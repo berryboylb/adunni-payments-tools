@@ -5,6 +5,7 @@ import { ConfigError, loadConfig, type AppEnv } from "./config";
 import { ToolError, toolErrorBody } from "./errors";
 import { registerCheckPayment } from "./tools/checkPayment";
 import { registerCreateInvoice } from "./tools/createInvoice";
+import { registerRefundDuplicate } from "./tools/refundDuplicate";
 import { validationHook } from "./tools/runTool";
 
 const app = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
@@ -38,6 +39,7 @@ app.get("/health", async (c) => {
 
 registerCreateInvoice(app);
 registerCheckPayment(app);
+registerRefundDuplicate(app);
 
 app.notFound((c) => c.json({ ok: false, error: { code: "NOT_FOUND", message: "No such route." } }, 404));
 

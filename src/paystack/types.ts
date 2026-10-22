@@ -27,3 +27,12 @@ export type TransactionData = {
   metadata: unknown;
   customer: { id: number };
 };
+
+/** Paystack refund statuses; "processed" means the money has gone back to the customer. */
+export type RefundStatus = "pending" | "processing" | "needs-attention" | "failed" | "processed" | (string & {});
+
+export type RefundData = {
+  id: number;
+  status: RefundStatus;
+  amount: number; // kobo
+};

@@ -98,10 +98,60 @@ export async function recordPayment(db: D1Database, p: PaymentRow): Promise<void
     .run();
 }
 
+/** Successful payments that are still with Adunni: refunded (or being refunded) ones are left out. */
 export async function listSuccessfulPayments(db: D1Database, invoiceId: string): Promise<PaymentRow[]> {
   const { results } = await db
-    .prepare("SELECT * FROM payments WHERE invoice_id = ? AND status = 'success' ORDER BY paid_at")
+    .prepare(
+      `SELECT p.* FROM payments p
+       WHERE p.invoice_id = ? AND p.status = 'success'
+         AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.transaction_reference = p.paystack_reference AND r.status != 'failed')
+       ORDER BY p.paid_at`,
+    )
     .bind(invoiceId)
     .all<PaymentRow>();
   return results;
+}
+
+export type RefundRow = {
+  id: number;
+  invoice_id: string;
+  transaction_reference: string;
+  amount_kobo: number;
+  paystack_refund_id: string | null;
+  status: string;
+  created_at: string;
+};
+
+export async function getRefund(db: D1Database, transactionReference: string): Promise<RefundRow | null> {
+  return db.prepare("SELECT * FROM refunds WHERE transaction_reference = ?").bind(transactionReference).first<RefundRow>();
+}
+
+/**
+ * Claims the single refund allowed per transaction, before Paystack is called.
+ * Returns false if a row already exists (the UNIQUE constraint decides, so two calls can't both win).
+ */
+export async function reserveRefund(
+  db: D1Database,
+  r: Pick<RefundRow, "invoice_id" | "transaction_reference" | "amount_kobo" | "created_at">,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `INSERT INTO refunds (invoice_id, transaction_reference, amount_kobo, status, created_at)
+       VALUES (?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING`,
+    )
+    .bind(r.invoice_id, r.transaction_reference, r.amount_kobo, r.created_at)
+    .run();
+  return res.meta.changes === 1;
+}
+
+export async function completeRefund(db: D1Database, transactionReference: string, paystackRefundId: string, status: string): Promise<void> {
+  await db
+    .prepare("UPDATE refunds SET paystack_refund_id = ?, status = ? WHERE transaction_reference = ?")
+    .bind(paystackRefundId, status, transactionReference)
+    .run();
+}
+
+/** Drops a reservation Paystack never accepted, so the refund can be asked for again. */
+export async function releaseRefund(db: D1Database, transactionReference: string): Promise<void> {
+  await db.prepare("DELETE FROM refunds WHERE transaction_reference = ? AND paystack_refund_id IS NULL").bind(transactionReference).run();
 }
