@@ -74,6 +74,39 @@ export const CheckPaymentOutput = toolResponse({
   summary: z.string().describe("Short plain-English summary to relay to Adunni."),
 });
 
+// ---- list_invoices ----
+
+export const INVOICE_FILTERS = ["open", "overdue", "paid", "all"] as const;
+
+export const ListInvoicesInput = z.object({
+  filter: z
+    .enum(INVOICE_FILTERS)
+    .optional()
+    .describe(
+      "open (default): not paid yet, including overdue. overdue: past due and not paid. paid: paid invoices. " +
+      "all: everything, including cancelled.",
+    ),
+});
+
+export const ListInvoicesOutput = toolResponse({
+  invoices: z
+    .array(
+      z.object({
+        invoice_id: z.string(),
+        customer_name: z.string(),
+        ...moneyFields,
+        due_date: z.string().describe("YYYY-MM-DD."),
+        due_date_display: z.string().describe('e.g. "Fri 23 Oct".'),
+        status: z.string().describe("open, overdue, paid, cancelled, paid_after_cancel or refunded_partial."),
+        days_overdue: z.number().describe("Whole days past the due date; 0 unless status is overdue."),
+        unverified: z.boolean().describe("true if Paystack couldn't be reached for this invoice just now, so its status is from our records."),
+      }),
+    )
+    .describe("Soonest due first."),
+  total_outstanding: z.object(moneyFields).describe("Sum of all open and overdue invoices, whatever the filter."),
+  summary: z.string().describe("Short plain-English summary to relay to Adunni, including anything that needs her attention."),
+});
+
 // ---- refund_duplicate ----
 
 export const RefundDuplicateInput = z.object({

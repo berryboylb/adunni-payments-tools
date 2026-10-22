@@ -76,6 +76,16 @@ export async function findInvoicesByCustomerName(db: D1Database, name: string): 
   return results;
 }
 
+/** Invoices with one of the given statuses (all invoices if none given), soonest due first. */
+export async function listInvoices(db: D1Database, statuses?: readonly InvoiceStatus[]): Promise<InvoiceRow[]> {
+  const where = statuses ? `WHERE status IN (${statuses.map(() => "?").join(", ")})` : "";
+  const { results } = await db
+    .prepare(`SELECT * FROM invoices ${where} ORDER BY due_date, id`)
+    .bind(...(statuses ?? []))
+    .all<InvoiceRow>();
+  return results;
+}
+
 /** Sets status; paid_at is only filled the first time it is known. */
 export async function updateInvoiceStatus(db: D1Database, id: string, status: InvoiceStatus, paidAt: string | null): Promise<void> {
   await db

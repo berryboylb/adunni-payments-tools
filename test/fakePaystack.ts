@@ -20,7 +20,23 @@ export class FakePaystack {
   refundStatus = "pending";
   private seq = 1;
 
+  /** Per-call latency, so tests can see how many calls overlap. */
+  delayMs = 0;
+  inFlight = 0;
+  maxInFlight = 0;
+
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    this.inFlight++;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    try {
+      if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+      return await this.handle(input, init);
+    } finally {
+      this.inFlight--;
+    }
+  };
+
+  private async handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
@@ -44,7 +60,7 @@ export class FakePaystack {
     if (method === "GET" && verify) return this.verify(decodeURIComponent(verify[1]!));
     if (method === "GET" && url.pathname === "/transaction") return this.list(url.searchParams);
     return json(404, { status: false, message: "Not found" });
-  };
+  }
 
   /** Customer completes payment for an existing reference. */
   pay(reference: string, at = "2026-10-22T10:00:00.000Z"): void {

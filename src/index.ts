@@ -5,6 +5,7 @@ import { ConfigError, loadConfig, type AppEnv } from "./config";
 import { ToolError, toolErrorBody } from "./errors";
 import { registerCheckPayment } from "./tools/checkPayment";
 import { registerCreateInvoice } from "./tools/createInvoice";
+import { registerListInvoices } from "./tools/listInvoices";
 import { registerRefundDuplicate } from "./tools/refundDuplicate";
 import { validationHook } from "./tools/runTool";
 
@@ -40,6 +41,7 @@ app.get("/health", async (c) => {
 registerCreateInvoice(app);
 registerCheckPayment(app);
 registerRefundDuplicate(app);
+registerListInvoices(app);
 
 app.notFound((c) => c.json({ ok: false, error: { code: "NOT_FOUND", message: "No such route." } }, 404));
 
