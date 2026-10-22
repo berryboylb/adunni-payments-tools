@@ -26,7 +26,7 @@ CREATE INDEX idx_invoices_customer_name ON invoices (customer_name COLLATE NOCAS
 CREATE TABLE payments (
   paystack_reference TEXT PRIMARY KEY,
   invoice_id         TEXT NOT NULL REFERENCES invoices (id),
-  amount_kobo        INTEGER NOT NULL CHECK (amount_kobo > 0),
+  amount_kobo        INTEGER NOT NULL CHECK (amount_kobo >= 0),
   status             TEXT NOT NULL,
   paid_at            TEXT,
   channel            TEXT
