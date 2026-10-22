@@ -1,11 +1,12 @@
-// npm run openapi -- https://<worker>.workers.dev
-// Writes openapi.json (the file imported into Chord) with the given server URL.
+// npm run openapi                      -> openapi.json for the deployed Worker (the file imported into Chord)
+// npm run openapi -- http://localhost:8787   -> for another host, e.g. local dev
 import { writeFileSync } from "node:fs";
 import app from "../src/index";
 import { openApiDocument } from "../src/openapi";
 
-const serverUrl = process.argv[2] ?? "http://localhost:8787";
-if (!process.argv[2]) console.warn(`No URL given; using ${serverUrl}. Pass the deployed Worker URL before importing into Chord.`);
+/** Where `npm run deploy` publishes this Worker. */
+const DEPLOYED_URL = "https://adunni-payments-tools.phemmynesce4life.workers.dev";
 
-writeFileSync("openapi.json", `${JSON.stringify(openApiDocument(app, serverUrl.replace(/\/+$/, "")), null, 2)}\n`);
+const serverUrl = (process.argv[2] ?? DEPLOYED_URL).replace(/\/+$/, "");
+writeFileSync("openapi.json", `${JSON.stringify(openApiDocument(app, serverUrl), null, 2)}\n`);
 console.log(`Wrote openapi.json for ${serverUrl}`);

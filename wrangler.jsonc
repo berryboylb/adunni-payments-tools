@@ -1,5 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
+	// Deployed at https://adunni-payments-tools.phemmynesce4life.workers.dev
 	"name": "adunni-payments-tools",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-10-01",

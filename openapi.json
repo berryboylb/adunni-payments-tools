@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8787"
+      "url": "https://adunni-payments-tools.phemmynesce4life.workers.dev"
     }
   ],
   "components": {
