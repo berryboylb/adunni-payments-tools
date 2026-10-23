@@ -45,19 +45,7 @@ write (POST) operations from a test without a confirmation, and label which tool
 
 ---
 
-## 3. Simulator blocked until "Allow Approved Apps" was turned on
-
-**What happened** (including the exact error): [fill in: where you were, what you clicked, the exact message]
-
-**How I found the cause:** [fill in: how you worked out that "Allow Approved Apps" was the setting]
-
-**Fix / workaround:** Turned on "Allow Approved Apps" [fill in: where this setting lives].
-
-**What Chord could change:** [fill in: e.g. say which setting is blocking access in the error itself]
-
----
-
-## 4. The API credential defaults to "Authorization: Bearer", although the OpenAPI file declares an X-Tool-Key header
+## 3. The API credential defaults to "Authorization: Bearer", although the OpenAPI file declares an X-Tool-Key header
 
 **What happened** (including the exact error): After importing `openapi.json` (which declares an `apiKey`
 security scheme in the `X-Tool-Key` header), Developer → API credentials → Add token defaulted to type Bearer,
@@ -76,7 +64,7 @@ connection would receive this key too; per-connection credentials would be safer
 
 ---
 
-## 5. Skill reference file paths are flat, and the model skips reference files
+## 4. Skill reference file paths are flat, and the model skips reference files
 
 **What happened** (including the exact error): SKILL.md pointed to `skill/references/business.md`. Asked "What do
 we charge for a Chiavari chair?", Femi called `cognition__skill_read_file` twice and got "Error: NOT_FOUND. The skill
@@ -97,7 +85,7 @@ reply makes claims about a file that wasn't read.
 
 ---
 
-## 6. Skill name not taken from the SKILL.md frontmatter
+## 5. Skill name not taken from the SKILL.md frontmatter
 
 **What happened** (including the exact error): SKILL.md starts with `name: adunni-payments`, and the editor's own
 hint says a portable SKILL.md uses YAML frontmatter with name and description. The review page and the skill list
@@ -112,7 +100,7 @@ draft simply said "Untitled skill".
 
 ---
 
-## 7. Memory carries over between conversations
+## 6. Memory carries over between conversations
 
 **What happened** (including the exact error): In brand-new conversations, Femi kept apologising for a refund
 approved in an earlier chat, and once said "I suggested this address once before and then asked for it as if I had
@@ -128,7 +116,7 @@ conversation.
 
 ---
 
-## 8. Smaller UI points
+## 7. Smaller UI points
 
 - **Role field:** the 80-character limit only shows after "Create teammate", as "role_name exceeds max length of 80"
   (internal field name, no counter).
