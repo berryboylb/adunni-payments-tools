@@ -15,6 +15,7 @@ async function invoice(name: string, amountNaira: number, due: string) {
     amount_naira: amountNaira,
     description: "event rentals",
     due_date: due,
+    owner_confirmed: true, // setup makes several invoices for one customer on purpose
   });
   return { id: body.invoice_id as string, ref: paystack.referenceFor(body.invoice_id) };
 }

@@ -17,7 +17,9 @@ const route = createRoute({
   description:
     "Use when Adunni asks to bill or invoice a customer. Needs the customer's name and email, the amount in whole naira, " +
     "what it is for, and a due date. Returns the invoice number, a Paystack payment link and a ready message to forward. " +
-    "Confirm the details with Adunni first if any are unclear; never guess an email or amount.",
+    "Confirm the details with Adunni first if any are unclear; never guess an email or amount. " +
+    "Only call it when Adunni asks to bill someone, never to answer a question about payment. " +
+    "NEEDS_APPROVAL means the customer already has an invoice for this amount; ask Adunni before calling again.",
   security: [{ ToolKey: [] }],
   request: { body: { required: true, content: { "application/json": { schema: CreateInvoiceInput } } } },
   responses: {
@@ -39,6 +41,7 @@ export async function createInvoice(deps: Deps, input: z.infer<typeof CreateInvo
     throw new ToolError("VALIDATION", `The due date ${displayDate(input.due_date)} has passed; pick today (${displayDate(today)}) or later.`);
   }
   const amountKobo = nairaToKobo(input.amount_naira);
+  if (!input.owner_confirmed) await refuseLikelyDuplicate(deps.db, input.customer_email, amountKobo);
 
   // Reserve the invoice number first so the id in Paystack's metadata always belongs to this row.
   const { id, reference } = await reserveInvoice(deps.db, { ...input, amount_kobo: amountKobo });
@@ -69,7 +72,29 @@ export async function createInvoice(deps: Deps, input: z.infer<typeof CreateInvo
   };
 }
 
-type Draft = z.infer<typeof CreateInvoiceInput> & { amount_kobo: number };
+const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Stops a second bill for the same customer and amount within 24 hours, whoever repeats the call
+ * (the model, a platform retry, or a repeated request). Paid invoices count too: a customer who
+ * already paid must not get a second link. Adunni can still approve a second invoice.
+ */
+async function refuseLikelyDuplicate(db: D1Database, email: string, amountKobo: number): Promise<void> {
+  const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();
+  const similar = await repo.findSimilarInvoices(db, email, amountKobo, since);
+  if (similar.length === 0) return;
+  const list = similar
+    .map((inv) => `${inv.id} for ${inv.customer_name}, ${formatNaira(inv.amount_kobo)}, due ${displayDate(inv.due_date)} (${inv.status})`)
+    .join("; ");
+  throw new ToolError(
+    "NEEDS_APPROVAL",
+    `This customer already has an invoice for this amount from the last 24 hours: ${list}. ` +
+      `Those invoices and their links are real. No new invoice was made. Ask Adunni if she wants a second invoice; ` +
+      `only if she says yes, call create_invoice again with owner_confirmed true.`,
+  );
+}
+
+type Draft =z.infer<typeof CreateInvoiceInput> & { amount_kobo: number };
 
 async function reserveInvoice(db: D1Database, d: Draft): Promise<{ id: string; reference: string }> {
   for (let attempt = 0; attempt < 3; attempt++) {

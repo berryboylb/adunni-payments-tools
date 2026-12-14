@@ -27,7 +27,7 @@
       "post": {
         "operationId": "create_invoice",
         "summary": "Create an invoice with a Paystack payment link",
-        "description": "Use when Adunni asks to bill or invoice a customer. Needs the customer's name and email, the amount in whole naira, what it is for, and a due date. Returns the invoice number, a Paystack payment link and a ready message to forward. Confirm the details with Adunni first if any are unclear; never guess an email or amount.",
+        "description": "Use when Adunni asks to bill or invoice a customer. Needs the customer's name and email, the amount in whole naira, what it is for, and a due date. Returns the invoice number, a Paystack payment link and a ready message to forward. Confirm the details with Adunni first if any are unclear; never guess an email or amount. Only call it when Adunni asks to bill someone, never to answer a question about payment. NEEDS_APPROVAL means the customer already has an invoice for this amount; ask Adunni before calling again.",
         "security": [
           {
             "ToolKey": []
@@ -67,6 +67,10 @@
                   "due_date": {
                     "type": "string",
                     "description": "Date payment is due, YYYY-MM-DD, today or later (Lagos time)."
+                  },
+                  "owner_confirmed": {
+                    "type": "boolean",
+                    "description": "Leave out, or send false. Send true only after a NEEDS_APPROVAL reply, if Adunni said yes in this chat to a second invoice for the same customer and amount."
                   }
                 },
                 "required": [
@@ -100,6 +104,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",
@@ -218,6 +223,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",
@@ -381,6 +387,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",
@@ -488,6 +495,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",
@@ -649,6 +657,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",
@@ -776,6 +785,7 @@
                           "enum": [
                             "VALIDATION",
                             "NOT_FOUND",
+                            "AMBIGUOUS",
                             "PAYSTACK_UNAVAILABLE",
                             "PAYSTACK_REJECTED",
                             "NOT_A_DUPLICATE",

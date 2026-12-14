@@ -52,14 +52,22 @@ async function resolveInvoice(db: D1Database, input: z.infer<typeof CheckPayment
   if (input.invoice_id) return requireInvoice(db, input.invoice_id);
   if (!input.customer_name) throw new ToolError("VALIDATION", "Give either invoice_id or customer_name.");
 
-  const matches = await repo.findInvoicesByCustomerName(db, input.customer_name);
+  const allMatches = await repo.findInvoicesByCustomerName(db, input.customer_name);
+  // A cancelled invoice is rarely what "has X paid?" means. Use cancelled ones only when nothing else matches.
+  // paid_after_cancel is kept: Adunni must still hear about it.
+  const active = allMatches.filter((m) => m.status !== "cancelled");
+  const matches = active.length > 0 ? active : allMatches;
   const [only] = matches;
   if (!only) throw new ToolError("NOT_FOUND", `No invoice found for a customer named "${input.customer_name}".`);
   if (matches.length > 1) {
     const list = matches
       .map((m) => `${m.id} ${m.customer_name} ${formatNaira(m.amount_kobo)} due ${displayDate(m.due_date)} (${m.status})`)
       .join("; ");
-    throw new ToolError("VALIDATION", `Several invoices match "${input.customer_name}": ${list}. Ask Adunni which one she means.`);
+    throw new ToolError(
+      "AMBIGUOUS",
+      `Several invoices match "${input.customer_name}": ${list}. All of them are real. ` +
+        `Call check_payment again with the right invoice_id, or ask Adunni which one she means.`,
+    );
   }
   return only;
 }

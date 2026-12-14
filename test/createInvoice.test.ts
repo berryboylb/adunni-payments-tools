@@ -50,9 +50,50 @@ describe("create_invoice", () => {
 
   it("numbers invoices in sequence with a unique Paystack reference each", async () => {
     await callTool(env(), "create_invoice", valid);
-    const second = await callTool(env(), "create_invoice", valid);
+    const second = await callTool(env(), "create_invoice", { ...valid, amount_naira: 40000 });
     expect(second.body.invoice_id).toBe("INV-002");
     expect(paystack.referenceFor("INV-001")).not.toBe(paystack.referenceFor("INV-002"));
+  });
+
+  describe("duplicate guard", () => {
+    const invoiceCount = () => (db.raw.prepare("SELECT COUNT(*) AS n FROM invoices").get() as { n: number }).n;
+
+    it("refuses a second invoice for the same email and amount, without calling Paystack", async () => {
+      await callTool(env(), "create_invoice", valid);
+      const { body } = await callTool(env(), "create_invoice", { ...valid, customer_email: "TUNDE@example.com", description: "chairs" });
+      expect(body).toMatchObject({ ok: false, error: { code: "NEEDS_APPROVAL" } });
+      expect(body.error!.message_for_agent).toContain("INV-001");
+      expect(body.error!.message_for_agent).toContain("are real");
+      expect(paystack.calls).toHaveLength(1);
+      expect(invoiceCount()).toBe(1);
+    });
+
+    it("refuses when the earlier invoice is already paid", async () => {
+      await callTool(env(), "create_invoice", valid);
+      db.raw.prepare("UPDATE invoices SET status = 'paid' WHERE id = 'INV-001'").run();
+      const { body } = await callTool(env(), "create_invoice", valid);
+      expect(body).toMatchObject({ ok: false, error: { code: "NEEDS_APPROVAL" } });
+      expect(body.error!.message_for_agent).toContain("(paid)");
+    });
+
+    it("creates the second invoice once Adunni approves", async () => {
+      await callTool(env(), "create_invoice", valid);
+      const { body } = await callTool(env(), "create_invoice", { ...valid, owner_confirmed: true });
+      expect(body).toMatchObject({ ok: true, invoice_id: "INV-002" });
+    });
+
+    it("ignores a cancelled invoice", async () => {
+      await callTool(env(), "create_invoice", valid);
+      db.raw.prepare("UPDATE invoices SET status = 'cancelled' WHERE id = 'INV-001'").run();
+      expect((await callTool(env(), "create_invoice", valid)).body).toMatchObject({ ok: true, invoice_id: "INV-002" });
+    });
+
+    it("ignores an invoice older than 24 hours", async () => {
+      await callTool(env(), "create_invoice", valid);
+      vi.setSystemTime(new Date("2026-10-23T09:00:01Z"));
+      const { body } = await callTool(env(), "create_invoice", { ...valid, due_date: "2026-10-30" });
+      expect(body).toMatchObject({ ok: true, invoice_id: "INV-002" });
+    });
   });
 
   it.each([

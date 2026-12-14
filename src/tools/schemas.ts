@@ -38,6 +38,13 @@ export const CreateInvoiceInput = z.object({
   amount_naira: z.number().int().min(1).max(100_000_000).describe("Whole naira, no kobo, no commas. ₦85,000 -> 85000."),
   description: z.string().trim().min(2).max(200).describe('What the invoice is for, e.g. "Chairs and canopy for 24 Oct wedding".'),
   due_date: z.string().describe("Date payment is due, YYYY-MM-DD, today or later (Lagos time)."),
+  owner_confirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Leave out, or send false. Send true only after a NEEDS_APPROVAL reply, if Adunni said yes in this chat " +
+        "to a second invoice for the same customer and amount.",
+    ),
 });
 
 export const CreateInvoiceOutput = toolResponse({

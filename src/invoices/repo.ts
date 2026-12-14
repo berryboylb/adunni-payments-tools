@@ -80,6 +80,19 @@ export async function findInvoicesByCustomerName(db: D1Database, name: string): 
   return results;
 }
 
+/** Invoices that are not cancelled, for the same email (any case) and amount, created at or after `since`. Newest first. */
+export async function findSimilarInvoices(db: D1Database, email: string, amountKobo: number, since: string): Promise<InvoiceRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM invoices
+       WHERE LOWER(customer_email) = LOWER(?) AND amount_kobo = ? AND status != 'cancelled' AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 5`,
+    )
+    .bind(email, amountKobo, since)
+    .all<InvoiceRow>();
+  return results;
+}
+
 /** Invoices with one of the given statuses (all invoices if none given), soonest due first. */
 export async function listInvoices(db: D1Database, statuses?: readonly InvoiceStatus[]): Promise<InvoiceRow[]> {
   const where = statuses ? `WHERE status IN (${statuses.map(() => "?").join(", ")})` : "";

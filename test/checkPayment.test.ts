@@ -14,6 +14,7 @@ async function invoice(name = "Tunde Bakare", due = "2026-10-23") {
     amount_naira: 85000,
     description: "event rentals",
     due_date: due,
+    owner_confirmed: true, // setup makes several invoices for one customer on purpose
   });
   return { id: body.invoice_id as string, ref: paystack.referenceFor(body.invoice_id) };
 }
@@ -134,9 +135,32 @@ describe("check_payment", () => {
     await invoice();
     await invoice();
     const { body } = await check({ customer_name: "Tunde" });
-    expect(body).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    expect(body).toMatchObject({ ok: false, error: { code: "AMBIGUOUS" } });
     expect(body.error!.message_for_agent).toContain("INV-001");
     expect(body.error!.message_for_agent).toContain("INV-002");
+  });
+
+  it("skips a cancelled invoice when matching by name", async () => {
+    const cancelled = await invoice("Big Joe");
+    db.raw.prepare("UPDATE invoices SET status = 'cancelled' WHERE id = ?").run(cancelled.id);
+    const current = await invoice("Big Joe");
+    const { body } = await check({ customer_name: "big joe" });
+    expect(body).toMatchObject({ ok: true, invoice_id: current.id });
+  });
+
+  it("still finds a cancelled invoice when it is the only match", async () => {
+    const { id } = await invoice("Big Joe");
+    db.raw.prepare("UPDATE invoices SET status = 'cancelled' WHERE id = ?").run(id);
+    expect((await check({ customer_name: "Big Joe" })).body).toMatchObject({ ok: true, invoice_id: id });
+  });
+
+  it("keeps a paid_after_cancel invoice in the name match", async () => {
+    const flagged = await invoice("Bisi Ade");
+    db.raw.prepare("UPDATE invoices SET status = 'paid_after_cancel' WHERE id = ?").run(flagged.id);
+    await invoice("Bisi Ade");
+    const { body } = await check({ customer_name: "Bisi" });
+    expect(body).toMatchObject({ ok: false, error: { code: "AMBIGUOUS" } });
+    expect(body.error!.message_for_agent).toContain(flagged.id);
   });
 
   it.each([
