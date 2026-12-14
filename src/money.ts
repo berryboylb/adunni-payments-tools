@@ -27,7 +27,9 @@ export function formatNaira(kobo: number): string {
   // Exact integer split; no floating-point division.
   const rest = kobo % KOBO_PER_NAIRA;
   const whole = (kobo - rest) / KOBO_PER_NAIRA;
+  // Puts a comma before every group of 3 digits, counted from the right: 1500000 -> "1,500,000".
   const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  // If there is kobo, padStart writes 5 kobo as "05", so 150005 kobo shows as "₦1,500.05", not "₦1,500.5".
   return rest === 0 ? `₦${grouped}` : `₦${grouped}.${String(rest).padStart(2, "0")}`;
 }
 
